@@ -1,0 +1,35 @@
+name: watch
+on:
+  schedule: [{cron: "*/5 * * * *"}]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: {group: watch, cancel-in-progress: false}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: {path: state.json, key: "state-${{ github.run_id }}", restore-keys: "state-"}
+      - name: check
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          MODE: external
+          WATCH_NAME: внешняя проверка
+          STATE_FILE: state.json
+        # провал проверки — не провал задания: тревогу шлёт сам скрипт
+        run: python3 tashi_watch.py || true
+      - uses: actions/cache/save@v4
+        with: {path: state.json, key: "state-${{ github.run_id }}"}
+      - name: keepalive
+        # GitHub выключает расписание после 60 дней без коммитов: раз в 30 дней пустой коммит
+        if: github.event_name == 'schedule'
+        run: |
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 2592000 ]; then
+            git config user.name watch-bot; git config user.email watch-bot@users.noreply.github.com
+            date -u > keepalive.txt; git add keepalive.txt; git commit -m keepalive; git push
+          fi
